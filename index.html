@@ -7,6 +7,12 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <title>Anime Stream iOS</title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Firebase Compat SDK -->
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
+    
     <style>
         * {
             margin: 0;
@@ -37,6 +43,40 @@
             color: var(--ios-text);
             overflow-x: hidden;
             padding-bottom: 80px;
+        }
+
+        /* Loading Overlay */
+        .loading-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0,0,0,0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 99999;
+            transition: opacity 0.3s;
+        }
+
+        .loading-overlay.hide {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        .loading-spinner {
+            width: 50px;
+            height: 50px;
+            border: 3px solid rgba(255,255,255,0.1);
+            border-top-color: var(--ios-blue);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
         }
 
         /* Splash Screen */
@@ -84,10 +124,6 @@
             border-top-color: var(--ios-blue);
             border-radius: 50%;
             animation: spin 1s linear infinite;
-        }
-
-        @keyframes spin {
-            to { transform: rotate(360deg); }
         }
 
         /* Auth Screen */
@@ -1286,6 +1322,13 @@
             margin-bottom: 12px;
         }
 
+        .feed-avatar {
+            width: 44px;
+            height: 44px;
+            border-radius: 50%;
+            object-fit: cover;
+        }
+
         .feed-input {
             flex: 1;
             background: var(--ios-card-secondary);
@@ -1676,6 +1719,25 @@
             transform: translateX(-50%) translateY(0);
         }
 
+        /* Online Indicator */
+        .online-indicator {
+            position: fixed;
+            top: 10px;
+            right: 10px;
+            width: 12px;
+            height: 12px;
+            background: var(--ios-green);
+            border-radius: 50%;
+            z-index: 10001;
+            box-shadow: 0 0 10px var(--ios-green);
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
         /* Responsive */
         @media (min-width: 768px) {
             .anime-grid {
@@ -1736,8 +1798,18 @@
             scrollbar-width: none;
         }
     </style>
+<base target="_blank">
 </head>
 <body>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="loading-overlay">
+        <div class="loading-spinner"></div>
+        <p style="margin-top: 16px; color: var(--ios-text-secondary);">Menyambungkan ke server...</p>
+    </div>
+
+    <!-- Online Indicator -->
+    <div id="online-indicator" class="online-indicator" style="display: none;" title="Terhubung ke server"></div>
 
     <!-- Splash Screen -->
     <div id="splash-screen">
@@ -1800,8 +1872,8 @@
                 <div id="owner-code-section" class="owner-code-section">
                     <div class="ios-input-group">
                         <label>Kode Verifikasi Owner</label>
-                        <input type="password" class="ios-input" id="owner-code" placeholder="Masukkan kode owner (**** )">
-                        <small style="color: var(--ios-gray); font-size: 12px;">Kode: ****</small>
+                        <input type="password" class="ios-input" id="owner-code" placeholder="Masukkan kode owner (10029 atau 10529X)">
+                        <small style="color: var(--ios-gray); font-size: 12px;">Kode: 10029 atau 10529X</small>
                     </div>
                 </div>
 
@@ -2092,7 +2164,7 @@
             </div>
 
             <div style="text-align: center; padding: 20px; color: var(--ios-gray); font-size: 12px;">
-                Anime Stream v1.0 • Made with ❤️
+                Anime Stream v1.0 • Firebase Edition
             </div>
         </div>
 
@@ -2292,11 +2364,15 @@
                         </div>
                         <div style="display: flex; gap: 8px; margin-bottom: 16px;">
                             <input type="number" class="ios-input" id="episode-num" placeholder="No" style="flex: 0 0 80px;">
-                            <input type="url" class="ios-input" id="episode-link" placeholder="Link Video (YouTube embed)" style="flex: 1;">
+                            <input type="url" class="ios-input" id="episode-link" placeholder="Link Video MP4/M3U8/WebM" style="flex: 1;">
                             <button type="button" class="ios-btn ios-btn-secondary" onclick="addEpisode()" style="flex: 0 0 100px; margin-top: 0;">
                                 <i class="fas fa-plus"></i>
                             </button>
                         </div>
+                        <small style="color: var(--ios-gray); font-size: 12px; display: block; margin-bottom: 16px;">
+                            <i class="fas fa-info-circle"></i> 
+                            Support: Direct MP4, M3U8 (HLS), WebM. Bukan link YouTube!
+                        </small>
                     </div>
                     <button type="submit" class="ios-btn">Upload Anime</button>
                 </form>
@@ -2559,6 +2635,53 @@
     <div id="xp-popup" class="xp-popup">+10 XP</div>
 
     <script>
+        // ==================== FIREBASE CONFIGURATION ====================
+        // KONFIGURASI FIREBASE - SUDAH TERISI DENGAN DATA ANDA
+        const firebaseConfig = {
+            apiKey: "AIzaSyDtmPzGoRmpof0Y_wynJTQ9EF-trkq05L0",
+            authDomain: "nanimexid.firebaseapp.com",
+            databaseURL: "https://nanimexid-default-rtdb.asia-southeast1.firebasedatabase.app",
+            projectId: "nanimexid",
+            storageBucket: "nanimexid.firebasestorage.app",
+            messagingSenderId: "896226486036",
+            appId: "1:896226486036:web:4d33d882ce76acda9fc401",
+            measurementId: "G-L12WQ1SD0P"
+        };
+
+        // Initialize Firebase dengan better error handling
+        let app, database, auth;
+        let firebaseInitialized = false;
+        let firebaseError = null;
+
+        try {
+            // Check if Firebase SDK loaded
+            if (typeof firebase === 'undefined') {
+                throw new Error('Firebase SDK not loaded');
+            }
+
+            app = firebase.initializeApp(firebaseConfig);
+            database = firebase.database();
+            auth = firebase.auth();
+            firebaseInitialized = true;
+            firebaseError = null;
+            console.log("✓ Firebase initialized successfully");
+
+            // Test connection
+            database.ref('.info/connected').on('value', (snap) => {
+                if (snap.val() === true) {
+                    console.log('✓ Connected to Firebase');
+                } else {
+                    console.log('✗ Disconnected from Firebase');
+                }
+            });
+
+        } catch (error) {
+            console.error("✗ Firebase initialization failed:", error);
+            firebaseInitialized = false;
+            firebaseError = error.message;
+            showToast('Mode Offline: Data tersimpan di perangkat');
+        }
+
         // Data Management
         let currentUser = null;
         let currentAnime = null;
@@ -2568,80 +2691,214 @@
         let feedImageAttachment = null;
         let commentImageAttachment = null;
         let xpInterval = null;
+        let animeListener = null;
+        let feedListener = null;
+        let eventListener = null;
+        let commentsListener = null;
 
-        // Initialize Data
-        function initData() {
-            if (!localStorage.getItem('animeStreamUsers')) {
-                localStorage.setItem('animeStreamUsers', JSON.stringify([]));
+        // ==================== FIREBASE FUNCTIONS ====================
+
+        // Get reference to database
+        function getDbRef(path) {
+            if (!firebaseInitialized) return null;
+            return database.ref(path);
+        }
+
+        // Save data to Firebase dengan retry logic
+        async function saveToFirebase(path, data) {
+            if (!firebaseInitialized) {
+                // Fallback to localStorage
+                try {
+                    localStorage.setItem('animeStream_' + path.replace(/\//g, '_'), JSON.stringify(data));
+                    return true;
+                } catch (e) {
+                    console.error('localStorage save failed:', e);
+                    return false;
+                }
             }
-            if (!localStorage.getItem('animeStreamAnime')) {
-                localStorage.setItem('animeStreamAnime', JSON.stringify([]));
-            }
-            if (!localStorage.getItem('animeStreamFeed')) {
-                localStorage.setItem('animeStreamFeed', JSON.stringify([]));
-            }
-            if (!localStorage.getItem('animeStreamEvent')) {
-                localStorage.setItem('animeStreamEvent', JSON.stringify(null));
-            }
-            
-            // Add sample anime if empty
-            const anime = JSON.parse(localStorage.getItem('animeStreamAnime'));
-            if (anime.length === 0) {
-                const sampleAnime = [
-                    {
-                        id: 1,
-                        title: "Attack on Titan",
-                        poster: "https://cdn.myanimelist.net/images/anime/10/47347.jpg",
-                        genre: "Action, Drama, Fantasy",
-                        studio: "Wit Studio",
-                        status: "Completed",
-                        synopsis: "Eren Yeager bersaudara bersama saudara angkatnya Mikasa Ackerman dan teman masa kecilnya Armin Arlert di kota Shiganshina yang dikelilingi oleh tiga tembok besar—Wall Maria, Wall Rose, dan Wall Sina—yang melindungi umat manusia dari Titan, raksasa pemakan manusia.",
-                        episodes: [
-                            { num: 1, link: "https://www.youtube.com/embed/LV-nazLVmgo" },
-                            { num: 2, link: "https://www.youtube.com/embed/6MRxT8kz30k" }
-                        ],
-                        views: 15000,
-                        uploadDate: new Date().toISOString(),
-                        ownerId: 1
-                    },
-                    {
-                        id: 2,
-                        title: "Demon Slayer",
-                        poster: "https://cdn.myanimelist.net/images/anime/1286/99889.jpg",
-                        genre: "Action, Supernatural",
-                        studio: "ufotable",
-                        status: "Ongoing",
-                        synopsis: "Tanjiro Kamado adalah anak laki-laki yang baik hati dan cerdas yang hidup bersama keluarganya di pegunungan. Dia telah menjadi tulang punggung keluarganya sejak kematian ayahnya, menghasilkan uang dengan menjual arang di desa terdekat.",
-                        episodes: [
-                            { num: 1, link: "https://www.youtube.com/embed/Sl2F6UvA9mbU" }
-                        ],
-                        views: 12000,
-                        uploadDate: new Date(Date.now() - 86400000).toISOString(),
-                        ownerId: 1
-                    },
-                    {
-                        id: 3,
-                        title: "Jujutsu Kaisen",
-                        poster: "https://cdn.myanimelist.net/images/anime/1171/109222.jpg",
-                        genre: "Action, Supernatural",
-                        studio: "MAPPA",
-                        status: "Ongoing",
-                        synopsis: "Yuji Itadori adalah seorang siswa SMA yang menjalani kehidupan biasa di Sendai. Pada suatu hari, dia bertemu dengan Megumi Fushiguro, seorang pesihir dari Jujutsu High School.",
-                        episodes: [],
-                        views: 8000,
-                        uploadDate: new Date(Date.now() - 172800000).toISOString(),
-                        ownerId: 1
+
+            // Retry logic
+            let retries = 3;
+            while (retries > 0) {
+                try {
+                    await getDbRef(path).set(data);
+                    return true;
+                } catch (error) {
+                    console.error(`Save to Firebase failed (retries left: ${retries}):`, error);
+                    retries--;
+                    if (retries === 0) {
+                        // Fallback to localStorage
+                        localStorage.setItem('animeStream_' + path.replace(/\//g, '_'), JSON.stringify(data));
+                        showToast('Data disimpan offline (Firebase error)');
+                        return false;
                     }
-                ];
-                localStorage.setItem('animeStreamAnime', JSON.stringify(sampleAnime));
+                    // Wait before retry
+                    await new Promise(resolve => setTimeout(resolve, 1000));
+                }
+            }
+            return false;
+        }
+
+        // Read data from Firebase dengan error handling
+        async function readFromFirebase(path) {
+            if (!firebaseInitialized) {
+                // Fallback to localStorage
+                try {
+                    const data = localStorage.getItem('animeStream_' + path.replace(/\//g, '_'));
+                    return data ? JSON.parse(data) : null;
+                } catch (e) {
+                    console.error('localStorage read failed:', e);
+                    return null;
+                }
+            }
+
+            try {
+                const snapshot = await getDbRef(path).once('value');
+                return snapshot.val();
+            } catch (error) {
+                console.error("Read from Firebase failed:", error);
+                // Try localStorage as fallback
+                try {
+                    const data = localStorage.getItem('animeStream_' + path.replace(/\//g, '_'));
+                    if (data) {
+                        showToast('Menggunakan data offline');
+                        return JSON.parse(data);
+                    }
+                } catch (e) {}
+                return null;
+            }
+        }
+
+        // Listen to real-time updates
+        function listenToFirebase(path, callback) {
+            if (!firebaseInitialized) {
+                console.warn("Firebase not initialized, real-time updates disabled");
+                return null;
+            }
+            const ref = getDbRef(path);
+            ref.on('value', (snapshot) => {
+                callback(snapshot.val());
+            });
+            return ref;
+        }
+
+        // Initialize Data dengan better error handling
+        async function initData() {
+            try {
+                // Check if anime data exists in Firebase
+                const animeData = await readFromFirebase('anime');
+
+                if (!animeData || Object.keys(animeData).length === 0) {
+                    // Initialize empty anime database
+                    console.log('Initializing empty anime database...');
+                    await saveToFirebase('anime', {});
+                } else {
+                    // Load existing data
+                    loadAnimeFromData(animeData);
+                }
+
+                // Setup real-time listeners
+                setupRealtimeListeners();
+
+            } catch (error) {
+                console.error('Error initializing data:', error);
+                // Continue with empty data
+                loadAnimeFromData({});
+                setupRealtimeListeners();
+            }
+        }
+
+        function setupRealtimeListeners() {
+            // Cleanup existing listeners first
+            cleanupListeners();
+
+            if (!firebaseInitialized) {
+                console.log('Firebase not initialized, skipping real-time listeners');
+                // Load from localStorage
+                loadOfflineData();
+                return;
+            }
+
+            try {
+                // Listen to anime updates
+                animeListener = listenToFirebase('anime', (data) => {
+                    if (data) {
+                        loadAnimeFromData(data);
+                    } else {
+                        loadAnimeFromData({});
+                    }
+                });
+
+                // Listen to feed updates
+                feedListener = listenToFirebase('feed', (data) => {
+                    if (data) {
+                        loadFeedFromData(data);
+                    } else {
+                        loadFeedFromData({});
+                    }
+                });
+
+                // Listen to event updates
+                eventListener = listenToFirebase('event', (data) => {
+                    loadEventFromData(data);
+                });
+
+                console.log('✓ Real-time listeners active');
+            } catch (error) {
+                console.error('Error setting up listeners:', error);
+                loadOfflineData();
+            }
+        }
+
+        // Cleanup function untuk mencegah memory leaks
+        function cleanupListeners() {
+            if (animeListener) {
+                animeListener.off();
+                animeListener = null;
+            }
+            if (feedListener) {
+                feedListener.off();
+                feedListener = null;
+            }
+            if (eventListener) {
+                eventListener.off();
+                eventListener = null;
+            }
+            if (commentsListener) {
+                commentsListener.off();
+                commentsListener = null;
+            }
+        }
+
+        // Load data dari localStorage saat offline
+        function loadOfflineData() {
+            try {
+                const animeData = localStorage.getItem('animeStream_anime');
+                if (animeData) {
+                    loadAnimeFromData(JSON.parse(animeData));
+                }
+
+                const feedData = localStorage.getItem('animeStream_feed');
+                if (feedData) {
+                    loadFeedFromData(JSON.parse(feedData));
+                }
+
+                const eventData = localStorage.getItem('animeStream_event');
+                if (eventData) {
+                    loadEventFromData(JSON.parse(eventData));
+                }
+            } catch (e) {
+                console.error('Error loading offline data:', e);
             }
         }
 
         // Splash Screen
-        window.onload = function() {
-            initData();
+        window.onload = async function() {
+            await initData();
             setTimeout(() => {
                 document.getElementById('splash-screen').classList.add('hide');
+                document.getElementById('loading-overlay').classList.add('hide');
+                document.getElementById('online-indicator').style.display = firebaseInitialized ? 'block' : 'none';
                 setTimeout(() => {
                     checkAuth();
                 }, 800);
@@ -2682,7 +2939,7 @@
             }
         }
 
-        function handleRegister(e) {
+        async function handleRegister(e) {
             e.preventDefault();
             const username = document.getElementById('reg-username').value;
             const password = document.getElementById('reg-password').value;
@@ -2691,26 +2948,27 @@
             const ownerCode = document.getElementById('owner-code').value;
 
             if (isOwner) {
-                if (ownerCode !== '10529' && ownerCode !== '10529X') {
+                if (ownerCode !== '10029' && ownerCode !== '10529X') {
                     showToast('Kode owner salah! Gunakan 10029 atau 10529X');
                     return;
                 }
             }
 
-            const users = JSON.parse(localStorage.getItem('animeStreamUsers'));
-            
-            if (users.find(u => u.username === username)) {
+            // Check if username exists
+            const users = await readFromFirebase('users') || {};
+            if (Object.values(users).find(u => u.username === username)) {
                 showToast('Username sudah digunakan!');
                 return;
             }
 
+            const userId = Date.now().toString();
             const newUser = {
-                id: users.length + 1,
+                id: userId,
                 username: username,
                 password: password,
                 device: device,
                 isOwner: isOwner,
-                avatar: 'https://ui-avatars.com/api/?name=' + username + '&background=random',
+                avatar: 'https://ui-avatars.com/api/?name=' + encodeURIComponent(username) + '&background=random',
                 level: 1,
                 xp: 0,
                 xpNeeded: 1000,
@@ -2722,11 +2980,11 @@
                     badges: [],
                     vip: null
                 },
-                watchHistory: []
+                watchHistory: {}
             };
 
-            users.push(newUser);
-            localStorage.setItem('animeStreamUsers', JSON.stringify(users));
+            // Save to Firebase
+            await saveToFirebase(`users/${userId}`, newUser);
             
             // Auto login after register
             currentUser = newUser;
@@ -2736,14 +2994,14 @@
             showMainApp();
         }
 
-        function handleLogin(e) {
+        async function handleLogin(e) {
             e.preventDefault();
             const username = document.getElementById('login-username').value;
             const password = document.getElementById('login-password').value;
             const device = document.getElementById('login-device').value;
 
-            const users = JSON.parse(localStorage.getItem('animeStreamUsers'));
-            const user = users.find(u => u.username === username && u.password === password);
+            const users = await readFromFirebase('users') || {};
+            const user = Object.values(users).find(u => u.username === username && u.password === password);
 
             if (!user) {
                 showToast('Username atau password salah!');
@@ -2752,12 +3010,11 @@
 
             user.device = device; // Update device
             currentUser = user;
-            localStorage.setItem('animeStreamSession', JSON.stringify(currentUser));
             
-            // Update users array
-            const userIndex = users.findIndex(u => u.id === user.id);
-            users[userIndex] = user;
-            localStorage.setItem('animeStreamUsers', JSON.stringify(users));
+            // Update in Firebase
+            await saveToFirebase(`users/${user.id}`, user);
+            
+            localStorage.setItem('animeStreamSession', JSON.stringify(currentUser));
 
             showToast('Selamat datang kembali, ' + username + '!');
             showMainApp();
@@ -2768,9 +3025,6 @@
             document.getElementById('main-app').style.display = 'block';
             
             updateUserUI();
-            loadAnime();
-            loadFeed();
-            loadEvent();
             
             if (currentUser.isOwner) {
                 document.getElementById('owner-panel').style.display = 'block';
@@ -2822,10 +3076,11 @@
         }
 
         function getUserBadge(userId) {
-            if (userId === 1) return '<span style="color: #ff0000; text-shadow: 0 0 10px #ff0000;">🤴</span>';
-            if (userId >= 4 && userId <= 10) return '<span style="color: #ffa500;">🏛️</span>';
-            if (userId >= 10 && userId <= 15) return '<span style="color: gold;">👑</span>';
-            if (userId >= 15 && userId <= 20) return '<span style="color: #ff1493;">🗿</span>';
+            // Check exclusive badges by user ID
+            if (userId === '1' || userId === 1) return '<span style="color: #ff0000; text-shadow: 0 0 10px #ff0000;">🤴</span>';
+            if ((userId >= 4 && userId <= 10) || (userId >= '4' && userId <= '10')) return '<span style="color: #ffa500;">🏛️</span>';
+            if ((userId >= 10 && userId <= 15) || (userId >= '10' && userId <= '15')) return '<span style="color: gold;">👑</span>';
+            if ((userId >= 15 && userId <= 20) || (userId >= '15' && userId <= '20')) return '<span style="color: #ff1493;">🗿</span>';
             
             // Check inventory
             if (currentUser.inventory && currentUser.inventory.badges) {
@@ -2839,16 +3094,16 @@
         }
 
         function getBadgeClass(userId) {
-            if (userId === 1) return 'badge-prince';
-            if (userId >= 4 && userId <= 10) return 'badge-pejabat';
-            if (userId >= 10 && userId <= 15) return 'badge-raja';
-            if (userId >= 15 && userId <= 20) return 'badge-sepuh';
+            if (userId === '1' || userId === 1) return 'badge-prince';
+            if ((userId >= 4 && userId <= 10) || (userId >= '4' && userId <= '10')) return 'badge-pejabat';
+            if ((userId >= 10 && userId <= 15) || (userId >= '10' && userId <= '15')) return 'badge-raja';
+            if ((userId >= 15 && userId <= 20) || (userId >= '15' && userId <= '20')) return 'badge-sepuh';
             return '';
         }
 
         // Anime Functions
-        function loadAnime() {
-            const anime = JSON.parse(localStorage.getItem('animeStreamAnime'));
+        function loadAnimeFromData(animeData) {
+            const anime = Object.values(animeData);
             const now = new Date();
             
             const newAnime = anime.filter(a => {
@@ -2876,20 +3131,24 @@
                 return;
             }
             
-            container.innerHTML = animeList.map(anime => `
-                <div class="anime-card" onclick="openAnimeDetail(${anime.id})">
-                    <img src="${anime.poster}" class="anime-poster" onerror="this.src='https://via.placeholder.com/300x400?text=No+Image'">
-                    ${anime.episodes.length > 0 ? `<div class="anime-badge">EP ${anime.episodes.length}</div>` : ''}
-                    <div class="anime-info">
-                        <div class="anime-title">${anime.title}</div>
-                        <div class="anime-meta">${anime.genre.split(',')[0]} • ${anime.views.toLocaleString()} views</div>
+            container.innerHTML = animeList.map(anime => {
+                const episodeCount = anime.episodes ? Object.keys(anime.episodes).length : 0;
+                return `
+                    <div class="anime-card" onclick="openAnimeDetail(${anime.id})">
+                        <img src="${anime.poster}" class="anime-poster" onerror="this.src='https://via.placeholder.com/300x400?text=No+Image'">
+                        ${episodeCount > 0 ? `<div class="anime-badge">EP ${episodeCount}</div>` : ''}
+                        <div class="anime-info">
+                            <div class="anime-title">${anime.title}</div>
+                            <div class="anime-meta">${anime.genre.split(',')[0]} • ${anime.views.toLocaleString()} views</div>
+                        </div>
                     </div>
-                </div>
-            `).join('');
+                `;
+            }).join('');
         }
 
-        function openAnimeDetail(animeId) {
-            const anime = JSON.parse(localStorage.getItem('animeStreamAnime')).find(a => a.id === animeId);
+        async function openAnimeDetail(animeId) {
+            const animeData = await readFromFirebase('anime') || {};
+            const anime = Object.values(animeData).find(a => a.id == animeId);
             if (!anime) return;
             
             currentAnime = anime;
@@ -2902,10 +3161,12 @@
             document.getElementById('detail-synopsis').textContent = anime.synopsis;
             
             const episodesList = document.getElementById('episodes-list');
-            if (anime.episodes.length === 0) {
+            const episodes = anime.episodes ? Object.values(anime.episodes) : [];
+            
+            if (episodes.length === 0) {
                 episodesList.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: var(--ios-gray); padding: 20px;">Belum ada episode tersedia</div>';
             } else {
-                episodesList.innerHTML = anime.episodes.map(ep => `
+                episodesList.innerHTML = episodes.sort((a, b) => a.num - b.num).map(ep => `
                     <div class="episode-btn ${isWatched(anime.id, ep.num) ? 'watched' : ''}" onclick="openWatchPage(${anime.id}, ${ep.num})">
                         EP ${ep.num}
                     </div>
@@ -2922,35 +3183,56 @@
 
         function isWatched(animeId, episodeNum) {
             if (!currentUser.watchHistory) return false;
-            return currentUser.watchHistory.some(h => h.animeId === animeId && h.episode === episodeNum);
+            return Object.values(currentUser.watchHistory).some(h => h.animeId == animeId && h.episode == episodeNum);
         }
 
         // Watch Page
-        function openWatchPage(animeId, episodeNum) {
-            const anime = JSON.parse(localStorage.getItem('animeStreamAnime')).find(a => a.id === animeId);
-            const episode = anime.episodes.find(e => e.num === episodeNum);
+        async function openWatchPage(animeId, episodeNum) {
+            const animeData = await readFromFirebase('anime') || {};
+            const anime = Object.values(animeData).find(a => a.id == animeId);
+            const episodes = anime.episodes ? Object.values(anime.episodes) : [];
+            const episode = episodes.find(e => e.num == episodeNum);
             
             currentEpisode = { animeId, episodeNum, animeTitle: anime.title };
             
             document.getElementById('watch-title').textContent = `${anime.title} - Episode ${episodeNum}`;
             document.getElementById('comment-avatar').src = currentUser.avatar;
             
-            // Load video
+            // Load video - Support MP4 direct link
             const container = document.getElementById('video-container');
-            if (episode.link && episode.link.includes('youtube')) {
-                container.innerHTML = `<iframe src="${episode.link}" allowfullscreen></iframe>`;
+            if (episode && episode.link) {
+                if (episode.link.includes('.mp4') || episode.link.includes('.m3u8') || episode.link.includes('.webm')) {
+                    // Direct video file
+                    container.innerHTML = `
+                        <video controls autoplay style="width: 100%; height: 100%; background: #000;">
+                            <source src="${episode.link}" type="video/mp4">
+                            Browser tidak support video tag.
+                        </video>
+                    `;
+                } else if (episode.link.includes('youtube') || episode.link.includes('youtu.be')) {
+                    // YouTube embed (fallback)
+                    container.innerHTML = `<iframe src="${episode.link}" allowfullscreen></iframe>`;
+                } else {
+                    container.innerHTML = `
+                        <div class="video-placeholder">
+                            <i class="fas fa-play-circle"></i>
+                            <p>Format video tidak didukung</p>
+                            <small>URL: ${episode.link}</small>
+                        </div>
+                    `;
+                }
             } else {
                 container.innerHTML = `
                     <div class="video-placeholder">
                         <i class="fas fa-play-circle"></i>
-                        <p>Video tidak tersedia</p>
-                        <small>Link: ${episode.link || 'Tidak ada link'}</small>
+                        <p>Video belum tersedia</p>
+                        <small>Episode akan segera diupload oleh owner</small>
                     </div>
                 `;
             }
             
-            // Load comments
-            loadComments(animeId, episodeNum);
+            // Setup real-time comments
+            setupCommentsListener(animeId, episodeNum);
             
             document.getElementById('watch-page').style.display = 'flex';
             
@@ -2959,6 +3241,40 @@
             
             // Add to history
             addToWatchHistory(animeId, episodeNum);
+            
+            // Increment views
+            incrementAnimeViews(animeId);
+        }
+
+        async function incrementAnimeViews(animeId) {
+            const animeData = await readFromFirebase('anime') || {};
+            if (animeData[animeId]) {
+                animeData[animeId].views = (animeData[animeId].views || 0) + 1;
+                await saveToFirebase('anime', animeData);
+            }
+        }
+
+        function setupCommentsListener(animeId, episodeNum) {
+            // Remove previous listener
+            if (commentsListener) {
+                commentsListener.off();
+            }
+            
+            if (!firebaseInitialized) {
+                // Load from localStorage fallback
+                const comments = JSON.parse(localStorage.getItem(`comments_${animeId}_${episodeNum}`) || '[]');
+                renderComments(comments);
+                return;
+            }
+            
+            commentsListener = listenToFirebase(`comments/${animeId}/${episodeNum}`, (data) => {
+                if (data) {
+                    const comments = Object.values(data);
+                    renderComments(comments);
+                } else {
+                    renderComments([]);
+                }
+            });
         }
 
         function closeWatchPage() {
@@ -2972,6 +3288,12 @@
             
             // Stop XP timer
             stopXPTimer();
+            
+            // Remove comments listener
+            if (commentsListener) {
+                commentsListener.off();
+                commentsListener = null;
+            }
             
             // Show mini player if video was playing
             if (currentEpisode) {
@@ -3003,7 +3325,7 @@
             }
         }
 
-        function addXP(amount) {
+        async function addXP(amount) {
             currentUser.xp += amount;
             
             // Check level up
@@ -3014,12 +3336,12 @@
                 showToast(`Level Up! Kamu sekarang Level ${currentUser.level}! 🎉`);
             }
             
-            updateUserData();
+            await updateUserData();
         }
 
-        function addCoins(amount) {
+        async function addCoins(amount) {
             currentUser.balance += amount;
-            updateUserData();
+            await updateUserData();
             updateProfilePage();
         }
 
@@ -3030,95 +3352,74 @@
             setTimeout(() => popup.classList.remove('show'), 2000);
         }
 
-        function addToWatchHistory(animeId, episodeNum) {
-            const anime = JSON.parse(localStorage.getItem('animeStreamAnime')).find(a => a.id === animeId);
+        async function addToWatchHistory(animeId, episodeNum) {
+            const animeData = await readFromFirebase('anime') || {};
+            const anime = Object.values(animeData).find(a => a.id == animeId);
             
-            if (!currentUser.watchHistory) currentUser.watchHistory = [];
+            if (!currentUser.watchHistory) currentUser.watchHistory = {};
             
-            // Remove if exists
-            currentUser.watchHistory = currentUser.watchHistory.filter(h => !(h.animeId === animeId && h.episode === episodeNum));
-            
-            // Add to front
-            currentUser.watchHistory.unshift({
+            const historyId = Date.now().toString();
+            currentUser.watchHistory[historyId] = {
                 animeId,
                 episode: episodeNum,
                 title: anime.title,
                 poster: anime.poster,
                 watchedAt: new Date().toISOString()
-            });
+            };
             
             // Keep only last 20
-            if (currentUser.watchHistory.length > 20) {
-                currentUser.watchHistory = currentUser.watchHistory.slice(0, 20);
+            const historyArray = Object.entries(currentUser.watchHistory);
+            if (historyArray.length > 20) {
+                const sorted = historyArray.sort((a, b) => new Date(b[1].watchedAt) - new Date(a[1].watchedAt));
+                currentUser.watchHistory = Object.fromEntries(sorted.slice(0, 20));
             }
             
-            updateUserData();
+            await updateUserData();
         }
 
         // Comments
-        function loadComments(animeId, episodeNum) {
-            const comments = JSON.parse(localStorage.getItem('animeStreamComments') || '[]');
-            const episodeComments = comments.filter(c => c.animeId === animeId && c.episode === episodeNum);
+        function renderComments(comments) {
+            const container = document.getElementById('comments-list');
             
-            renderComments(episodeComments);
-        }
-
-        function renderComments(comments, containerId = 'comments-list') {
-            const container = document.getElementById(containerId);
-            
-            if (comments.length === 0) {
+            if (!comments || comments.length === 0) {
                 container.innerHTML = '<div style="text-align: center; color: var(--ios-gray); padding: 20px;">Belum ada komentar. Jadi yang pertama!</div>';
                 return;
             }
             
-            container.innerHTML = comments.map(comment => {
-                const user = JSON.parse(localStorage.getItem('animeStreamUsers')).find(u => u.id === comment.userId) || currentUser;
-                const badge = getUserBadge(user.id);
-                const badgeClass = getBadgeClass(user.id);
+            // Sort by time
+            const sortedComments = comments.sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+            
+            container.innerHTML = sortedComments.map(comment => {
+                const badge = getUserBadge(comment.userId);
+                const badgeClass = getBadgeClass(comment.userId);
                 
                 return `
                     <div class="comment-item">
-                        <img src="${user.avatar}" class="comment-avatar ${badgeClass}">
+                        <img src="${comment.avatar}" class="comment-avatar ${badgeClass}">
                         <div class="comment-content">
                             <div class="comment-header">
-                                <span class="comment-author">${user.username}</span>
+                                <span class="comment-author">${comment.username}</span>
                                 ${badge ? `<span class="badge-icon">${badge}</span>` : ''}
                                 <span class="comment-time">${formatTime(comment.createdAt)}</span>
                             </div>
                             ${comment.text ? `<div class="comment-text">${comment.text}</div>` : ''}
                             ${comment.image ? `<img src="${comment.image}" class="comment-image">` : ''}
-                            ${comment.sticker ? `<img src="${comment.sticker}" class="comment-sticker">` : ''}
+                            ${comment.sticker ? `<div style="font-size: 60px;">${comment.sticker}</div>` : ''}
                             <div class="comment-footer">
-                                <span class="comment-action ${comment.likes?.includes(currentUser.id) ? 'liked' : ''}" onclick="likeComment(${comment.id})">
-                                    <i class="fas fa-heart"></i> ${comment.likes?.length || 0}
+                                <span class="comment-action ${comment.likes && comment.likes.includes(currentUser.id) ? 'liked' : ''}" onclick="likeComment('${comment.id}')">
+                                    <i class="fas fa-heart"></i> ${comment.likes ? comment.likes.length : 0}
                                 </span>
-                                <span class="comment-action" onclick="replyComment(${comment.id})">
+                                <span class="comment-action" onclick="replyComment('${comment.id}')">
                                     <i class="fas fa-reply"></i> Balas
                                 </span>
                             </div>
-                            ${comment.replies ? `
-                                <div class="replies">
-                                    ${comment.replies.map(reply => `
-                                        <div class="comment-item" style="margin-bottom: 8px;">
-                                            <img src="${reply.avatar}" class="comment-avatar" style="width: 32px; height: 32px;">
-                                            <div class="comment-content">
-                                                <div class="comment-header">
-                                                    <span class="comment-author" style="font-size: 13px;">${reply.username}</span>
-                                                    <span class="comment-time" style="font-size: 11px;">${formatTime(reply.createdAt)}</span>
-                                                </div>
-                                                <div class="comment-text" style="font-size: 13px;">${reply.text}</div>
-                                            </div>
-                                        </div>
-                                    `).join('')}
-                                </div>
-                            ` : ''}
                         </div>
                     </div>
                 `;
             }).join('');
         }
 
-        function postComment() {
+        async function postComment() {
             const text = document.getElementById('comment-input').value;
             const image = commentImageAttachment;
             
@@ -3127,13 +3428,14 @@
                 return;
             }
             
-            const comments = JSON.parse(localStorage.getItem('animeStreamComments') || '[]');
-            
+            const commentId = Date.now().toString();
             const newComment = {
-                id: Date.now(),
+                id: commentId,
                 animeId: currentEpisode.animeId,
                 episode: currentEpisode.episodeNum,
                 userId: currentUser.id,
+                username: currentUser.username,
+                avatar: currentUser.avatar,
                 text: text,
                 image: image,
                 sticker: window.selectedSticker || null,
@@ -3141,21 +3443,32 @@
                 createdAt: new Date().toISOString()
             };
             
-            comments.push(newComment);
-            localStorage.setItem('animeStreamComments', JSON.stringify(comments));
+            // Save to Firebase
+            if (firebaseInitialized) {
+                await saveToFirebase(`comments/${currentEpisode.animeId}/${currentEpisode.episodeNum}/${commentId}`, newComment);
+            } else {
+                // Fallback to localStorage
+                const key = `comments_${currentEpisode.animeId}_${currentEpisode.episodeNum}`;
+                const existing = JSON.parse(localStorage.getItem(key) || '[]');
+                existing.push(newComment);
+                localStorage.setItem(key, JSON.stringify(existing));
+                renderComments(existing);
+            }
             
             // Clear inputs
             document.getElementById('comment-input').value = '';
             commentImageAttachment = null;
             window.selectedSticker = null;
             
-            loadComments(currentEpisode.animeId, currentEpisode.episodeNum);
             showToast('Komentar terkirim!');
         }
 
-        function likeComment(commentId) {
-            const comments = JSON.parse(localStorage.getItem('animeStreamComments') || '[]');
-            const comment = comments.find(c => c.id === commentId);
+        async function likeComment(commentId) {
+            if (!firebaseInitialized) return;
+            
+            const commentRef = database.ref(`comments/${currentEpisode.animeId}/${currentEpisode.episodeNum}/${commentId}`);
+            const snapshot = await commentRef.once('value');
+            const comment = snapshot.val();
             
             if (!comment.likes) comment.likes = [];
             
@@ -3165,29 +3478,31 @@
                 comment.likes.push(currentUser.id);
             }
             
-            localStorage.setItem('animeStreamComments', JSON.stringify(comments));
-            loadComments(currentEpisode.animeId, currentEpisode.episodeNum);
+            await commentRef.update({ likes: comment.likes });
         }
 
-        function replyComment(commentId) {
+        async function replyComment(commentId) {
             const reply = prompt('Tulis balasan:');
             if (!reply) return;
             
-            const comments = JSON.parse(localStorage.getItem('animeStreamComments') || '[]');
-            const comment = comments.find(c => c.id === commentId);
-            
-            if (!comment.replies) comment.replies = [];
-            
-            comment.replies.push({
+            // For simplicity, replies are stored as new comments with reference
+            const replyId = Date.now().toString();
+            const newReply = {
+                id: replyId,
+                animeId: currentEpisode.animeId,
+                episode: currentEpisode.episodeNum,
                 userId: currentUser.id,
                 username: currentUser.username,
                 avatar: currentUser.avatar,
                 text: reply,
+                replyTo: commentId,
+                likes: [],
                 createdAt: new Date().toISOString()
-            });
+            };
             
-            localStorage.setItem('animeStreamComments', JSON.stringify(comments));
-            loadComments(currentEpisode.animeId, currentEpisode.episodeNum);
+            if (firebaseInitialized) {
+                await saveToFirebase(`comments/${currentEpisode.animeId}/${currentEpisode.episodeNum}/${replyId}`, newReply);
+            }
         }
 
         // Sticker Picker
@@ -3206,16 +3521,14 @@
             window.selectedSticker = sticker;
             closeModal('sticker-modal');
             
-            if (stickerTarget === 'feed') {
-                // For feed
-            } else {
+            if (stickerTarget === 'comment') {
                 postComment();
             }
         }
 
         // Feed Functions
-        function loadFeed() {
-            const feeds = JSON.parse(localStorage.getItem('animeStreamFeed'));
+        function loadFeedFromData(feedData) {
+            const feeds = feedData ? Object.values(feedData) : [];
             const container = document.getElementById('feed-list');
             
             if (feeds.length === 0) {
@@ -3224,16 +3537,15 @@
             }
             
             container.innerHTML = feeds.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).map(feed => {
-                const user = JSON.parse(localStorage.getItem('animeStreamUsers')).find(u => u.id === feed.userId) || currentUser;
-                const badge = getUserBadge(user.id);
+                const badge = getUserBadge(feed.userId);
                 
                 return `
                     <div class="feed-item">
                         <div class="feed-header">
-                            <img src="${user.avatar}" class="feed-avatar">
+                            <img src="${feed.avatar}" class="feed-avatar">
                             <div class="feed-user-info">
                                 <div class="feed-username">
-                                    ${user.username}
+                                    ${feed.username}
                                     ${badge ? `<span>${badge}</span>` : ''}
                                 </div>
                                 <div class="feed-time">${formatTime(feed.createdAt)}</div>
@@ -3243,11 +3555,11 @@
                         ${feed.image ? `<img src="${feed.image}" class="feed-image">` : ''}
                         ${feed.sticker ? `<div style="font-size: 60px; text-align: center; padding: 20px;">${feed.sticker}</div>` : ''}
                         <div class="feed-footer">
-                            <div class="feed-action ${feed.likes?.includes(currentUser.id) ? 'active' : ''}" onclick="likeFeed(${feed.id})">
-                                <i class="fas fa-heart"></i> ${feed.likes?.length || 0}
+                            <div class="feed-action ${feed.likes && feed.likes.includes(currentUser.id) ? 'active' : ''}" onclick="likeFeed('${feed.id}')">
+                                <i class="fas fa-heart"></i> ${feed.likes ? feed.likes.length : 0}
                             </div>
-                            <div class="feed-action" onclick="commentFeed(${feed.id})">
-                                <i class="fas fa-comment"></i> ${feed.comments?.length || 0}
+                            <div class="feed-action" onclick="commentFeed('${feed.id}')">
+                                <i class="fas fa-comment"></i> ${feed.comments ? Object.keys(feed.comments).length : 0}
                             </div>
                             <div class="feed-action">
                                 <i class="fas fa-share"></i> Share
@@ -3258,7 +3570,7 @@
             }).join('');
         }
 
-        function postFeed() {
+        async function postFeed() {
             const text = document.getElementById('feed-input').value;
             const image = feedImageAttachment;
             
@@ -3267,34 +3579,36 @@
                 return;
             }
             
-            const feeds = JSON.parse(localStorage.getItem('animeStreamFeed'));
-            
+            const feedId = Date.now().toString();
             const newFeed = {
-                id: Date.now(),
+                id: feedId,
                 userId: currentUser.id,
+                username: currentUser.username,
+                avatar: currentUser.avatar,
                 text: text,
                 image: image,
                 sticker: window.selectedSticker || null,
                 likes: [],
-                comments: [],
+                comments: {},
                 createdAt: new Date().toISOString()
             };
             
-            feeds.push(newFeed);
-            localStorage.setItem('animeStreamFeed', JSON.stringify(feeds));
+            await saveToFirebase(`feed/${feedId}`, newFeed);
             
             // Clear
             document.getElementById('feed-input').value = '';
             feedImageAttachment = null;
             window.selectedSticker = null;
             
-            loadFeed();
             showToast('Postingan berhasil dibuat!');
         }
 
-        function likeFeed(feedId) {
-            const feeds = JSON.parse(localStorage.getItem('animeStreamFeed'));
-            const feed = feeds.find(f => f.id === feedId);
+        async function likeFeed(feedId) {
+            if (!firebaseInitialized) return;
+            
+            const feedRef = database.ref(`feed/${feedId}`);
+            const snapshot = await feedRef.once('value');
+            const feed = snapshot.val();
             
             if (!feed.likes) feed.likes = [];
             
@@ -3304,29 +3618,24 @@
                 feed.likes.push(currentUser.id);
             }
             
-            localStorage.setItem('animeStreamFeed', JSON.stringify(feeds));
-            loadFeed();
+            await feedRef.update({ likes: feed.likes });
         }
 
-        function commentFeed(feedId) {
+        async function commentFeed(feedId) {
             const comment = prompt('Tulis komentar:');
             if (!comment) return;
             
-            const feeds = JSON.parse(localStorage.getItem('animeStreamFeed'));
-            const feed = feeds.find(f => f.id === feedId);
-            
-            if (!feed.comments) feed.comments = [];
-            
-            feed.comments.push({
+            const commentId = Date.now().toString();
+            const newComment = {
+                id: commentId,
                 userId: currentUser.id,
                 username: currentUser.username,
                 avatar: currentUser.avatar,
                 text: comment,
                 createdAt: new Date().toISOString()
-            });
+            };
             
-            localStorage.setItem('animeStreamFeed', JSON.stringify(feeds));
-            loadFeed();
+            await saveToFirebase(`feed/${feedId}/comments/${commentId}`, newComment);
         }
 
         // Profile Page
@@ -3354,16 +3663,17 @@
             document.getElementById('profile-rank').textContent = ranks[rankIndex];
             
             // Stats
-            document.getElementById('stat-anime').textContent = currentUser.watchHistory ? new Set(currentUser.watchHistory.map(h => h.animeId)).size : 0;
-            document.getElementById('stat-episodes').textContent = currentUser.watchHistory ? currentUser.watchHistory.length : 0;
-            document.getElementById('stat-hours').textContent = Math.floor((currentUser.watchHistory ? currentUser.watchHistory.length * 24 : 0) / 60);
+            const watchHistory = currentUser.watchHistory ? Object.values(currentUser.watchHistory) : [];
+            document.getElementById('stat-anime').textContent = new Set(watchHistory.map(h => h.animeId)).size;
+            document.getElementById('stat-episodes').textContent = watchHistory.length;
+            document.getElementById('stat-hours').textContent = Math.floor(watchHistory.length * 24 / 60);
             
             // History
             const historyContainer = document.getElementById('watch-history');
-            if (!currentUser.watchHistory || currentUser.watchHistory.length === 0) {
+            if (watchHistory.length === 0) {
                 historyContainer.innerHTML = '<div style="color: var(--ios-gray); font-size: 14px; grid-column: 1/-1; text-align: center; padding: 20px;">Belum ada riwayat menonton</div>';
             } else {
-                historyContainer.innerHTML = currentUser.watchHistory.slice(0, 6).map(h => `
+                historyContainer.innerHTML = watchHistory.slice(0, 6).map(h => `
                     <div class="history-item" onclick="openAnimeDetail(${h.animeId})">
                         <img src="${h.poster}" onerror="this.src='https://via.placeholder.com/150x200?text=No+Image'">
                         <div class="history-overlay">EP ${h.episode}</div>
@@ -3377,7 +3687,7 @@
         }
 
         // Search
-        function performSearch(query) {
+        async function performSearch(query) {
             if (!query.trim()) {
                 document.getElementById('search-results').innerHTML = `
                     <div style="text-align: center; color: var(--ios-gray); padding: 40px;">
@@ -3388,8 +3698,11 @@
                 return;
             }
             
-            const anime = JSON.parse(localStorage.getItem('animeStreamAnime'));
-            const users = JSON.parse(localStorage.getItem('animeStreamUsers'));
+            const animeData = await readFromFirebase('anime') || {};
+            const usersData = await readFromFirebase('users') || {};
+            
+            const anime = Object.values(animeData);
+            const users = Object.values(usersData);
             
             const matchedAnime = anime.filter(a => a.title.toLowerCase().includes(query.toLowerCase()));
             const matchedUsers = users.filter(u => u.username.toLowerCase().includes(query.toLowerCase()) && u.id !== currentUser.id);
@@ -3398,21 +3711,24 @@
             
             if (matchedAnime.length > 0) {
                 html += '<div style="margin-bottom: 16px; font-weight: 600; color: var(--ios-text-secondary);">📺 Anime</div>';
-                html += matchedAnime.map(a => `
-                    <div class="search-item" onclick="openAnimeDetail(${a.id}); closeSearch();">
-                        <img src="${a.poster}" onerror="this.src='https://via.placeholder.com/60x80?text=No+Image'">
-                        <div class="search-item-info">
-                            <div class="search-item-title">${a.title}</div>
-                            <div class="search-item-meta">${a.genre} • ${a.episodes.length} Episode</div>
+                html += matchedAnime.map(a => {
+                    const episodeCount = a.episodes ? Object.keys(a.episodes).length : 0;
+                    return `
+                        <div class="search-item" onclick="openAnimeDetail(${a.id}); closeSearch();">
+                            <img src="${a.poster}" onerror="this.src='https://via.placeholder.com/60x80?text=No+Image'">
+                            <div class="search-item-info">
+                                <div class="search-item-title">${a.title}</div>
+                                <div class="search-item-meta">${a.genre} • ${episodeCount} Episode</div>
+                            </div>
                         </div>
-                    </div>
-                `).join('');
+                    `;
+                }).join('');
             }
             
             if (matchedUsers.length > 0) {
                 html += '<div style="margin: 24px 0 16px; font-weight: 600; color: var(--ios-text-secondary);">👥 User</div>';
                 html += matchedUsers.map(u => `
-                    <div class="user-search-item" onclick="viewUserProfile(${u.id})">
+                    <div class="user-search-item" onclick="viewUserProfile('${u.id}')">
                         <img src="${u.avatar}" onerror="this.src='https://via.placeholder.com/50?text=?'">
                         <div class="search-item-info">
                             <div class="search-item-title">${u.username} ${getUserBadge(u.id)}</div>
@@ -3429,14 +3745,17 @@
             document.getElementById('search-results').innerHTML = html;
         }
 
-        function viewUserProfile(userId) {
-            const user = JSON.parse(localStorage.getItem('animeStreamUsers')).find(u => u.id === userId);
+        async function viewUserProfile(userId) {
+            const users = await readFromFirebase('users') || {};
+            const user = users[userId];
             if (!user) return;
             
             document.getElementById('user-view-avatar').src = user.avatar;
             document.getElementById('user-view-name').textContent = user.username;
             document.getElementById('user-view-level').textContent = user.level;
-            document.getElementById('user-view-anime').textContent = user.watchHistory ? new Set(user.watchHistory.map(h => h.animeId)).size : 0;
+            
+            const watchHistory = user.watchHistory ? Object.values(user.watchHistory) : [];
+            document.getElementById('user-view-anime').textContent = new Set(watchHistory.map(h => h.animeId)).size;
             document.getElementById('user-view-joined').textContent = new Date(user.joinDate).toLocaleDateString('id-ID');
             
             const badge = getUserBadge(user.id);
@@ -3514,58 +3833,61 @@
             updateEpisodeList();
         }
 
-        function handleUpload(e) {
+        async function handleUpload(e) {
             e.preventDefault();
             
-            const anime = JSON.parse(localStorage.getItem('animeStreamAnime'));
+            const animeId = Date.now().toString();
+            const episodesObj = {};
+            tempEpisodes.forEach(ep => {
+                episodesObj[ep.num] = ep;
+            });
             
             const newAnime = {
-                id: anime.length + 1,
+                id: animeId,
                 title: document.getElementById('upload-title').value,
                 poster: document.getElementById('upload-poster').value,
                 genre: document.getElementById('upload-genre').value,
                 studio: document.getElementById('upload-studio').value,
                 synopsis: document.getElementById('upload-synopsis').value,
-                episodes: tempEpisodes,
+                episodes: episodesObj,
                 views: 0,
                 uploadDate: new Date().toISOString(),
                 ownerId: currentUser.id
             };
             
-            anime.push(newAnime);
-            localStorage.setItem('animeStreamAnime', JSON.stringify(anime));
+            // Save to Firebase
+            await saveToFirebase(`anime/${animeId}`, newAnime);
             
             closeModal('upload-modal');
-            showToast('Anime berhasil diupload!');
-            loadAnime();
+            showToast('Anime berhasil diupload! Semua user bisa melihatnya sekarang.');
             
             // Reset form
             e.target.reset();
             tempEpisodes = [];
+            updateEpisodeList();
         }
 
         function openEventModal() {
             document.getElementById('event-modal').classList.add('active');
         }
 
-        function handleCreateEvent(e) {
+        async function handleCreateEvent(e) {
             e.preventDefault();
             
             const event = {
                 title: document.getElementById('event-title-input').value,
                 description: document.getElementById('event-desc-input').value,
                 image: document.getElementById('event-image-input').value,
-                createdAt: new Date().toISOString()
+                createdAt: new Date().toISOString(),
+                createdBy: currentUser.id
             };
             
-            localStorage.setItem('animeStreamEvent', JSON.stringify(event));
+            await saveToFirebase('event', event);
             closeModal('event-modal');
-            showToast('Event berhasil dibuat!');
-            loadEvent();
+            showToast('Event berhasil dibuat! Semua user bisa melihatnya.');
         }
 
-        function loadEvent() {
-            const event = JSON.parse(localStorage.getItem('animeStreamEvent'));
+        function loadEventFromData(event) {
             const banner = document.getElementById('event-banner');
             
             if (event) {
@@ -3573,6 +3895,8 @@
                 document.getElementById('event-desc').textContent = event.description;
                 if (event.image) {
                     banner.style.background = `url(${event.image}) center/cover`;
+                } else {
+                    banner.style.background = 'linear-gradient(135deg, var(--ios-purple), var(--ios-pink))';
                 }
                 banner.style.display = 'flex';
             } else {
@@ -3584,17 +3908,19 @@
             document.getElementById('level-modal').classList.add('active');
         }
 
-        function handleEditLevel(e) {
+        async function handleEditLevel(e) {
             e.preventDefault();
             
             const username = document.getElementById('level-target-user').value;
-            const users = JSON.parse(localStorage.getItem('animeStreamUsers'));
-            const user = users.find(u => u.username === username);
+            const users = await readFromFirebase('users') || {};
+            const userEntry = Object.entries(users).find(([id, u]) => u.username === username);
             
-            if (!user) {
+            if (!userEntry) {
                 showToast('User tidak ditemukan!');
                 return;
             }
+            
+            const [userId, user] = userEntry;
             
             user.level = parseInt(document.getElementById('new-level').value);
             user.xpNeeded = parseInt(document.getElementById('new-xp-needed').value);
@@ -3604,13 +3930,10 @@
                 user.balance += reward;
             }
             
-            // Update users array
-            const userIndex = users.findIndex(u => u.id === user.id);
-            users[userIndex] = user;
-            localStorage.setItem('animeStreamUsers', JSON.stringify(users));
+            await saveToFirebase(`users/${userId}`, user);
             
             // Update current user if editing self
-            if (currentUser.id === user.id) {
+            if (currentUser.id === userId) {
                 currentUser = user;
                 localStorage.setItem('animeStreamSession', JSON.stringify(currentUser));
                 updateProfilePage();
@@ -3626,7 +3949,7 @@
             document.getElementById('shop-balance').textContent = currentUser.balance.toLocaleString();
         }
 
-        function buyItem(type, item, price) {
+        async function buyItem(type, item, price) {
             if (currentUser.balance < price) {
                 showToast('Saldo tidak cukup!');
                 return;
@@ -3634,7 +3957,7 @@
             
             // Check exclusive badges
             if (type === 'badge' && ['prince', 'pejabat', 'raja', 'sepuh'].includes(item)) {
-                const userId = currentUser.id;
+                const userId = parseInt(currentUser.id);
                 if (item === 'prince' && userId !== 1) {
                     showToast('Badge Prince hanya untuk User ID 1!');
                     return;
@@ -3669,7 +3992,7 @@
                 currentUser.inventory.vip = item;
             }
             
-            updateUserData();
+            await updateUserData();
             updateProfilePage();
             document.getElementById('shop-balance').textContent = currentUser.balance.toLocaleString();
             showToast(`Berhasil membeli ${item}!`);
@@ -3681,7 +4004,7 @@
             document.getElementById('edit-profile-modal').classList.add('active');
         }
 
-        function handleEditProfile(e) {
+        async function handleEditProfile(e) {
             e.preventDefault();
             
             const newAvatar = document.getElementById('edit-avatar').value;
@@ -3705,8 +4028,8 @@
                 }
                 
                 // Check if username exists
-                const users = JSON.parse(localStorage.getItem('animeStreamUsers'));
-                if (users.find(u => u.username === newUsername && u.id !== currentUser.id)) {
+                const users = await readFromFirebase('users') || {};
+                if (Object.values(users).find(u => u.username === newUsername && u.id !== currentUser.id)) {
                     showToast('Username sudah digunakan!');
                     return;
                 }
@@ -3715,7 +4038,7 @@
                 currentUser.lastUsernameChange = new Date().toISOString();
             }
             
-            updateUserData();
+            await updateUserData();
             updateUserUI();
             updateProfilePage();
             closeModal('edit-profile-modal');
@@ -3726,7 +4049,7 @@
             document.getElementById('change-password-modal').classList.add('active');
         }
 
-        function handleChangePassword(e) {
+        async function handleChangePassword(e) {
             e.preventDefault();
             
             const oldPass = document.getElementById('old-password').value;
@@ -3744,7 +4067,7 @@
             }
             
             currentUser.password = newPass;
-            updateUserData();
+            await updateUserData();
             closeModal('change-password-modal');
             showToast('Kata sandi berhasil diganti!');
         }
@@ -3754,12 +4077,14 @@
             location.reload();
         }
 
-        function deleteAccount() {
+        async function deleteAccount() {
             if (!confirm('Yakin ingin menghapus akun? Semua data akan hilang!')) return;
             
-            const users = JSON.parse(localStorage.getItem('animeStreamUsers'));
-            const filtered = users.filter(u => u.id !== currentUser.id);
-            localStorage.setItem('animeStreamUsers', JSON.stringify(filtered));
+            // Delete from Firebase
+            if (firebaseInitialized) {
+                await database.ref(`users/${currentUser.id}`).remove();
+            }
+            
             localStorage.removeItem('animeStreamSession');
             
             showToast('Akun berhasil dihapus!');
@@ -3767,15 +4092,9 @@
         }
 
         // Helper Functions
-        function updateUserData() {
+        async function updateUserData() {
             localStorage.setItem('animeStreamSession', JSON.stringify(currentUser));
-            
-            const users = JSON.parse(localStorage.getItem('animeStreamUsers'));
-            const index = users.findIndex(u => u.id === currentUser.id);
-            if (index !== -1) {
-                users[index] = currentUser;
-                localStorage.setItem('animeStreamUsers', JSON.stringify(users));
-            }
+            await saveToFirebase(`users/${currentUser.id}`, currentUser);
         }
 
         function closeModal(modalId) {
